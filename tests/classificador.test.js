@@ -11,6 +11,7 @@ import { CATEGORIAS, TIPOS } from "../frontend/js/termos.js";
 import {
   FORA_DO_ESCOPO,
   MAX_TEXTO,
+  MOTIVO_RODADA_ENCERRADA,
   REVISAR,
   SEM_CLASSIFICACAO,
   classificarCandidatos,
@@ -19,7 +20,14 @@ import {
   resumirClassificacao,
   validarResposta,
 } from "../coleta/classificador.js";
-import { MODELO_PADRAO, MODELO_RESERVA, comReserva, criarClienteGemini, deveUsarReserva } from "../coleta/cliente-gemini.js";
+import {
+  MODELO_PADRAO,
+  MODELO_RESERVA,
+  comReserva,
+  criarClienteGemini,
+  deveEncerrarRodada,
+  deveUsarReserva,
+} from "../coleta/cliente-gemini.js";
 
 const lerArquivo = (caminho) => readFile(new URL(caminho, import.meta.url), "utf-8");
 const { categorias } = JSON.parse(await lerArquivo("../coleta/categorias.json"));
@@ -349,6 +357,7 @@ test("scripts/classificar.mjs sem chave: devolve todos sem classificação e o r
 });
 
 // Modelo reserva (decisão 48): quando o modelo principal está sobrecarregado, a rodada continua no reserva.
+// Cota esgotada ou chave recusada não passam para a reserva: a rodada para (decisão 61).
 function clienteDeTeste(modelo, comportamento) {
   const pedidos = [];
   return {
@@ -364,38 +373,127 @@ const sobrecarga = () => {
   throw new Error('{"error":{"code":503,"message":"This model is currently experiencing high demand.","status":"UNAVAILABLE"}}');
 };
 
-test("deveUsarReserva: sobrecarga (503) e cota esgotada (429) pedem a reserva; chave inválida não", () => {
+const COTA_429 = '{"error":{"code":429,"message":"You exceeded your current quota","status":"RESOURCE_EXHAUSTED"}}';
+const cotaEsgotada = () => {
+  throw new Error(COTA_429);
+};
+
+test("deveUsarReserva: só a sobrecarga (503) pede a reserva; cota esgotada e chave inválida não (decisão 61)", () => {
   assert.equal(deveUsarReserva(new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}')), true);
   assert.equal(deveUsarReserva(new Error("503 Service Unavailable")), true);
   assert.equal(deveUsarReserva(new Error("This model is currently experiencing high demand.")), true);
-  assert.equal(deveUsarReserva(new Error('{"error":{"code":429,"message":"You exceeded your current quota","status":"RESOURCE_EXHAUSTED"}}')), true);
-  assert.equal(deveUsarReserva(new Error("429 Too Many Requests")), true);
+  assert.equal(deveUsarReserva(new Error(COTA_429)), false);
+  assert.equal(deveUsarReserva(new Error("429 Too Many Requests")), false);
   assert.equal(deveUsarReserva(new Error('{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT"}}')), false);
   assert.equal(deveUsarReserva(new Error('{"error":{"code":404,"message":"models/x is not found"}}')), false);
   assert.equal(deveUsarReserva(new Error("a API não devolveu texto")), false);
   assert.equal(deveUsarReserva(undefined), false);
+  assert.equal(deveUsarReserva(null), false);
 });
 
-test("a cota esgotada do principal passa a rodada para a reserva", async () => {
-  const principal = clienteDeTeste("principal", () => {
-    throw new Error('{"error":{"code":429,"message":"You exceeded your current quota","status":"RESOURCE_EXHAUSTED"}}');
-  });
+test("deveEncerrarRodada: cota esgotada e chave recusada encerram a rodada; sobrecarga e erro passageiro não", () => {
+  assert.equal(deveEncerrarRodada(new Error(COTA_429)), true);
+  assert.equal(deveEncerrarRodada(new Error("429 Too Many Requests")), true);
+  assert.equal(deveEncerrarRodada(new Error("Resource has been exhausted (e.g. check quota).")), true);
+  assert.equal(deveEncerrarRodada(new Error('{"error":{"status":"RESOURCE_EXHAUSTED"}}')), true);
+  assert.equal(deveEncerrarRodada(new Error('{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT"}}')), true);
+  assert.equal(deveEncerrarRodada(new Error('{"error":{"code":401,"status":"UNAUTHENTICATED","details":[{"reason":"ACCOUNT_STATE_INVALID"}]}}')), true);
+  assert.equal(deveEncerrarRodada(new Error('{"error":{"code":403,"status":"PERMISSION_DENIED"}}')), true);
+  assert.equal(deveEncerrarRodada("ACCOUNT_STATE_INVALID"), true);
+  assert.equal(deveEncerrarRodada(new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}')), false);
+  assert.equal(deveEncerrarRodada(new Error('{"error":{"code":500,"status":"INTERNAL"}}')), false);
+  assert.equal(deveEncerrarRodada(new Error('{"error":{"code":404,"message":"models/x is not found"}}')), false);
+  assert.equal(deveEncerrarRodada(new Error("a API não devolveu texto")), false);
+  assert.equal(deveEncerrarRodada(undefined), false);
+  assert.equal(deveEncerrarRodada(null), false);
+});
+
+test("a cota esgotada do principal não passa para a reserva: o erro sobe marcado para encerrar a rodada", async () => {
+  const principal = clienteDeTeste("principal", cotaEsgotada);
   const reserva = clienteDeTeste("reserva", () => "texto da reserva");
-  const cliente = comReserva(principal, reserva);
-  assert.equal(await cliente.gerar("p1", {}), "texto da reserva");
-  assert.equal(await cliente.gerar("p2", {}), "texto da reserva");
-  assert.equal(cliente.ultimoModelo, "reserva");
-  assert.equal(principal.pedidos.length, 1);
+  const erro = await comReserva(principal, reserva).gerar("p1", {}).catch((e) => e);
+  assert.match(erro.message, /exceeded your current quota/);
+  assert.equal(erro.encerraRodada, true);
+  assert.equal(reserva.pedidos.length, 0);
 });
 
-test("se a reserva também falhar, o erro chega ao classificador e o termo fica sem classificação", async () => {
-  const cota = () => {
-    throw new Error('{"error":{"code":429,"message":"You exceeded your current quota"}}');
-  };
-  const cliente = comReserva(clienteDeTeste("principal", sobrecarga), clienteDeTeste("reserva", cota));
+test("se a reserva der cota esgotada depois de uma sobrecarga, o erro sobe marcado e a rodada para", async () => {
+  const principal = clienteDeTeste("principal", sobrecarga);
+  const reserva = clienteDeTeste("reserva", cotaEsgotada);
+  const saida = await classificarCandidatos([DEG, DEX, DPO], opcoes(comReserva(principal, reserva)));
+  assert.equal(saida[0].classificacao.estado, SEM_CLASSIFICACAO);
+  assert.match(saida[0].classificacao.motivo, /quota/);
+  assert.deepEqual(saida[1].classificacao, { estado: SEM_CLASSIFICACAO, motivo: MOTIVO_RODADA_ENCERRADA });
+  assert.deepEqual(saida[2].classificacao, { estado: SEM_CLASSIFICACAO, motivo: MOTIVO_RODADA_ENCERRADA });
+  assert.equal(principal.pedidos.length, 1);
+  assert.equal(reserva.pedidos.length, 1);
+});
+
+test("se a reserva falhar sem encerrar a rodada, o termo fica sem classificação e o próximo ainda tenta", async () => {
+  const principal = clienteDeTeste("principal", sobrecarga);
+  const reserva = clienteDeTeste("reserva", (n) => {
+    if (n === 1) throw new Error('{"error":{"code":500,"status":"INTERNAL"}}');
+    return resposta();
+  });
+  const saida = await classificarCandidatos([DEG, DEX], opcoes(comReserva(principal, reserva)));
+  assert.match(saida[0].classificacao.motivo, /INTERNAL/);
+  assert.equal(saida[1].classificacao.estado, REVISAR);
+  assert.equal(reserva.pedidos.length, 2);
+});
+
+test("o classificador encerra a rodada no primeiro erro marcado: nenhum outro pedido sai", async () => {
+  const marcado = Object.assign(new Error(COTA_429), { encerraRodada: true });
+  const cliente = clienteFalso([marcado, resposta(), resposta()]);
+  const esperas = [];
+  const saida = await classificarCandidatos([DEG, DEX, DPO], opcoes(cliente, { esperar: async (ms) => esperas.push(ms) }));
+  assert.equal(cliente.pedidos.length, 1);
+  assert.deepEqual(esperas, []);
+  assert.match(saida[0].classificacao.motivo, /^a API falhou: .*quota/);
+  assert.deepEqual(saida[1].classificacao, { estado: SEM_CLASSIFICACAO, motivo: MOTIVO_RODADA_ENCERRADA });
+  assert.deepEqual(saida[2].classificacao, { estado: SEM_CLASSIFICACAO, motivo: MOTIVO_RODADA_ENCERRADA });
+  assert.equal(resumirClassificacao(saida).motivos[MOTIVO_RODADA_ENCERRADA], 2);
+});
+
+test("criarClienteGemini marca a cota esgotada e a chave recusada do SDK, mas não a sobrecarga", async () => {
+  const comErro = (mensagem) =>
+    class {
+      constructor() {
+        this.models = {
+          generateContent: async () => {
+            throw new Error(mensagem);
+          },
+        };
+      }
+    };
+  const erroDe = (mensagem) => criarClienteGemini({ chave: "x", GoogleGenAI: comErro(mensagem) }).gerar("p", {}).catch((e) => e);
+  assert.equal((await erroDe(COTA_429)).encerraRodada, true);
+  assert.equal((await erroDe('{"error":{"code":401,"status":"UNAUTHENTICATED"}}')).encerraRodada, true);
+  assert.equal((await erroDe('{"error":{"code":503,"status":"UNAVAILABLE"}}')).encerraRodada, undefined);
+});
+
+test("com o cliente real e a cota esgotada, a rodada para no primeiro pedido e a reserva não é chamada", async () => {
+  const modelos = [];
+  class CotaEsgotada {
+    constructor() {
+      this.models = {
+        generateContent: async ({ model }) => {
+          modelos.push(model);
+          throw new Error(COTA_429);
+        },
+      };
+    }
+  }
+  const principal = criarClienteGemini({ chave: "x", GoogleGenAI: CotaEsgotada });
+  const reserva = criarClienteGemini({ chave: "x", GoogleGenAI: CotaEsgotada, modelo: MODELO_RESERVA });
+  const saida = await classificarCandidatos([DEG, DEX, DPO], opcoes(comReserva(principal, reserva)));
+  assert.deepEqual(modelos, [MODELO_PADRAO]);
+  assert.deepEqual(saida.slice(1).map((c) => c.classificacao.motivo), [MOTIVO_RODADA_ENCERRADA, MOTIVO_RODADA_ENCERRADA]);
+});
+
+test("um erro que não é objeto chega ao classificador como texto", async () => {
+  const cliente = { modelo: "m", gerar: async () => Promise.reject("falha em texto") };
   const [saida] = await classificarCandidatos([DEG], opcoes(cliente));
-  assert.equal(saida.classificacao.estado, SEM_CLASSIFICACAO);
-  assert.match(saida.classificacao.motivo, /quota/);
+  assert.deepEqual(saida.classificacao, { estado: SEM_CLASSIFICACAO, motivo: "a API falhou: falha em texto" });
 });
 
 test("comReserva usa o principal enquanto ele responde e registra quem respondeu", async () => {
