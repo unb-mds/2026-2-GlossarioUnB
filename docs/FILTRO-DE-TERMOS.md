@@ -72,7 +72,7 @@ Edite `coleta/filtro-de-termos.json` num PR. Cada item é `"chave": "motivo"`, e
 
 ## Quando o Gemini está sobrecarregado ou sem cota
 
-O robô usa o `gemini-3.8-flash`. Se ele responder que está sobrecarregado (503) ou que a cota do dia acabou (429), o robô passa para o `gemini-3.5-flash-lite` até o fim da rodada. A linha "Modelos que responderam", no PR, mostra quantos termos cada um respondeu. Para trocar os modelos sem mudar código, use as variáveis `GEMINI_MODELO` e `GEMINI_MODELO_RESERVA`.
+O robô usa o `gemini-3.8-flash`. Se ele responder que está sobrecarregado (503), o robô passa para o `gemini-3.5-flash-lite` até o fim da rodada. Se a cota acabar (429) ou a chave for recusada, a rodada para ali: nenhum outro pedido sai, e os termos que faltaram ficam "sem classificação", com o motivo no PR (decisão 61, ADR 0014). Não rode a coleta de novo no mesmo dia para completar: a cota volta no dia seguinte. A linha "Modelos que responderam", no PR, mostra quantos termos cada um respondeu. Para trocar os modelos sem mudar código, use as variáveis `GEMINI_MODELO` e `GEMINI_MODELO_RESERVA`.
 
 ## Como conferir
 

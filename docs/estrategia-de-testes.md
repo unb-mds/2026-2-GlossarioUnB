@@ -74,7 +74,7 @@ A cobertura usa `--experimental-test-coverage` do Node e mede **apenas os módul
 | `tests/coletor-html.test.js` | Leitura das páginas salvas em `tests/fixtures/` (decanatos e secretarias), padrões de sigla, robots.txt, espera entre pedidos e formato do `coleta/fontes.json`, sem rede | 27 |
 | `tests/coletor-dpo.test.js` | Extração das siglas do PDF da DPO conferida contra a fixture das páginas 5 a 8, robots.txt e download | 23 |
 | `tests/fontes-girias.test.js` | Gírias do campus nas páginas salvas: parágrafo certo, fonte e robots.txt compartilhado | 7 |
-| `tests/classificador.test.js` | Validação da resposta do LLM, montagem do prompt, cliente do Gemini simulado, modelo reserva, limite de chamadas e o `scripts/classificar.mjs` sem chave | 41 |
+| `tests/classificador.test.js` | Validação da resposta do LLM, montagem do prompt, cliente do Gemini simulado, modelo reserva, parada na cota esgotada, limite de chamadas e o `scripts/classificar.mjs` sem chave | 47 |
 | `tests/filtro-de-termos.test.js` | Lista fixa antes do LLM, decisões humanas e formato do `coleta/filtro-de-termos.json` | 13 |
 | `tests/pipeline.test.js` | Classificação só dos termos novos, na ordem e com o limite de chamadas | 2 |
 | `tests/relatorio.test.js` | Relatório da coleta e corpo do PR: totais, mudanças, tabela, filtros e modelos | 16 |

@@ -5,6 +5,10 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Robô para na cota esgotada:** erro de cota (429) ou chave recusada encerra a rodada da classificação, sem trocar para o modelo reserva e sem tentar termo a termo; a reserva continua só para a sobrecarga (503) (decisão 61, ADR 0014).
+
 ## [2.1.0] - 2026-11-25
 
 Evolução pós-Release 2 nascida da revisão do uso do site para a apresentação.

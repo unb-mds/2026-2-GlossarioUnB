@@ -87,6 +87,7 @@ Cada entrada deve conter: data, pessoa, ferramenta usada, o que foi pedido, o qu
 | 24/11/2026 | Allan | opencode (DeepSeek) | Verificação periódica das fontes (#60): campo `verificado_em` no schema e na ficha, `coleta/verificacao.js`, `scripts/verificar-fontes.mjs`, workflow semanal que abre issue por fonte sem duplicar, testes e atualização de docs | Aceito após revisão no PR #187 |
 | 24/11/2026 | Italo | Antigravity | Registro da Sprint 09 e retrospectiva da R2 (docs/scrum/sprints/sprint-09.md): levantamento de métricas no GitHub , review, retrospectiva| Aceito após a minha revisão |
 | 24/11/2026 | Pedro | Antigravity (Gemini) | Montagem dos vídeos usados na apresentação da R2: demonstração do robô (`robo-funcionando.mp4`), navegação no site com planta da FCTE e OpenStreetMap (`showcase-navegacao.mp4`) e demonstração de testes e qualidade (`qualidade-e-testes.mp4`) | Revisados quadro a quadro antes da apresentação |
+| 29/11/2026 | Pedro | Claude Code (Claude Opus 5.5) | Correção do robô (decisão 61): cota esgotada ou chave recusada encerram a rodada sem trocar de modelo, 9 testes novos ou ajustados, ADR 0014, `docs/FILTRO-DE-TERMOS.md` e CHANGELOG | Aceito após a minha revisão |
 | | | | | |
 
 ## Observações gerais

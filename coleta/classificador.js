@@ -111,9 +111,11 @@ export function validarResposta(texto, categorias, tipos) {
 }
 
 const semClassificacao = (motivo) => ({ estado: SEM_CLASSIFICACAO, motivo });
+export const MOTIVO_RODADA_ENCERRADA = "rodada encerrada: a API recusou um pedido anterior (cota esgotada ou chave recusada)";
 
 // Uma lista nova, com `classificacao` em cada candidato. Sem cliente (sem chave), com a API fora do ar ou com
-// resposta inválida, o candidato segue "sem classificação" e o pipeline continua.
+// resposta inválida, o candidato segue "sem classificação" e o pipeline continua. Se o cliente marcar o erro com
+// `encerraRodada` (cota esgotada, chave recusada), nenhum outro pedido sai nesta rodada (decisão 61).
 export async function classificarCandidatos(candidatos, opcoes) {
   const {
     cliente,
@@ -130,7 +132,12 @@ export async function classificarCandidatos(candidatos, opcoes) {
   const esquema = esquemaDaResposta(categorias, tipos);
   const saida = [];
   let chamadas = 0;
+  let encerrada = false;
   for (const candidato of candidatos) {
+    if (encerrada) {
+      saida.push({ ...candidato, classificacao: semClassificacao(MOTIVO_RODADA_ENCERRADA) });
+      continue;
+    }
     if (chamadas >= limite) {
       saida.push({ ...candidato, classificacao: semClassificacao(`passou do limite de ${limite} chamadas desta execução`) });
       continue;
@@ -146,7 +153,8 @@ export async function classificarCandidatos(candidatos, opcoes) {
     try {
       texto = await cliente.gerar(montarPrompt(molde, candidato, categorias, tipos), esquema);
     } catch (erro) {
-      return semClassificacao(`a API falhou: ${String(erro.message).slice(0, TAMANHO_DO_MOTIVO)}`);
+      if (erro?.encerraRodada === true) encerrada = true;
+      return semClassificacao(`a API falhou: ${String(erro?.message ?? erro).slice(0, TAMANHO_DO_MOTIVO)}`);
     }
     const resposta = validarResposta(texto, categorias, tipos);
     if (!resposta.ok) return semClassificacao(`resposta inválida: ${resposta.erro}`);
